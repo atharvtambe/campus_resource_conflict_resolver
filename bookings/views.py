@@ -13,10 +13,14 @@ from .services import (
     approve_booking_atomic,
     reject_booking_atomic,
     cancel_booking_atomic,
+    send_booking_email,
     BookingConflictError,
     BookingError,
     record_booking_history,
 )
+import logging
+
+logger = logging.getLogger(__name__)
 from resources.models import Resource
 from campus_resolver.permissions import (
     can_view_booking,
@@ -59,6 +63,12 @@ def create_booking(request, resource_id=None):
                     purpose=purpose,
                     remarks="Booking request submitted."
                 )
+
+                # Send notification email for booking request
+                try:
+                    send_booking_email(booking, "requested")
+                except Exception as mail_err:
+                    logger.error(f"Failed to send request email for booking #{booking.id}: {mail_err}")
 
                 messages.success(
                     request,
@@ -148,11 +158,18 @@ def approve_booking(request, pk):
             remarks = f"Approved by {request.user.username}: {remarks}"
 
         try:
-            approve_booking_atomic(
+            booking = approve_booking_atomic(
                 booking_id=booking.id,
                 approved_by=request.user,
                 remarks=remarks
             )
+
+            # Send notification email for booking approval
+            try:
+                send_booking_email(booking, "approved")
+            except Exception as mail_err:
+                logger.error(f"Failed to send approval email for booking #{booking.id}: {mail_err}")
+
             messages.success(request, f"Booking #{booking.id} for '{booking.resource.name}' has been APPROVED.")
         except BookingConflictError as e:
             messages.error(request, f"Approval Conflict: {e}")
@@ -180,11 +197,18 @@ def reject_booking(request, pk):
             remarks += f" Reason: {reason}"
 
         try:
-            reject_booking_atomic(
+            booking = reject_booking_atomic(
                 booking_id=booking.id,
                 rejected_by=request.user,
                 reason=remarks
             )
+
+            # Send notification email for booking rejection
+            try:
+                send_booking_email(booking, "rejected", rejection_reason=reason)
+            except Exception as mail_err:
+                logger.error(f"Failed to send rejection email for booking #{booking.id}: {mail_err}")
+
             messages.info(request, f"Booking #{booking.id} has been REJECTED. The time slot is now available.")
         except BookingError as e:
             messages.error(request, str(e))

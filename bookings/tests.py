@@ -18,9 +18,11 @@ from bookings.services import (
     approve_booking_atomic,
     reject_booking_atomic,
     cancel_booking_atomic,
+    send_booking_email,
     BookingConflictError,
     BookingError,
 )
+from django.core import mail
 from campus_resolver.permissions import (
     ROLE_STUDENT, ROLE_RESOURCE_MANAGER, ensure_default_groups
 )
@@ -625,3 +627,182 @@ class BookingConcurrencyTest(TransactionTestCase):
         # In the database, exactly one booking exists for that slot
         total_created = Booking.objects.filter(resource=self.resource, start_time=self.slot_start).count()
         self.assertEqual(total_created, 1)
+
+
+class EmailNotificationFeatureTests(TestCase):
+    """
+    Tests for the Email Notification Feature according to implementation guide:
+      - Booking submitted -> Request received (Pending approval)
+      - Administrator approves -> Booking confirmed
+      - Administrator rejects -> Request not approved (with reason)
+      - Missing email addresses and error handling
+    """
+    def setUp(self):
+        self.client = Client()
+        ensure_default_groups()
+
+        self.student = User.objects.create_user(
+            username='alice_student',
+            email='alice@campus.edu',
+            password='password123',
+            first_name='Alice',
+            last_name='Smith'
+        )
+        student_group = Group.objects.get(name=ROLE_STUDENT)
+        self.student.groups.add(student_group)
+
+        self.user_no_email = User.objects.create_user(
+            username='bob_no_email',
+            email='',
+            password='password123'
+        )
+        self.user_no_email.groups.add(student_group)
+
+        self.manager = User.objects.create_user(
+            username='charlie_manager',
+            email='charlie@campus.edu',
+            password='password123'
+        )
+        manager_group = Group.objects.get(name=ROLE_RESOURCE_MANAGER)
+        self.manager.groups.add(manager_group)
+
+        self.resource = Resource.objects.create(
+            name="Computer Lab 2",
+            resource_type=ResourceType.LAB,
+            location="Engineering Block, Room 204",
+            capacity=40,
+            is_active=True
+        )
+
+        self.start_time = timezone.now() + timedelta(days=2, hours=10)
+        self.end_time = self.start_time + timedelta(hours=1)
+
+    def test_send_booking_email_service_direct(self):
+        """Test the send_booking_email service function for all three event types."""
+        bk = Booking.objects.create(
+            user=self.student,
+            resource=self.resource,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            purpose="Project work",
+            status=BookingStatus.PENDING
+        )
+
+        # 1. Requested Event
+        mail.outbox = []
+        sent = send_booking_email(bk, "requested")
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@campus.edu'])
+        self.assertEqual(mail.outbox[0].subject, 'Booking Request Received')
+        self.assertIn('pending approval', mail.outbox[0].body)
+        self.assertIn('Computer Lab 2', mail.outbox[0].body)
+
+        # 2. Approved Event
+        mail.outbox = []
+        bk.status = BookingStatus.APPROVED
+        bk.save()
+        sent = send_booking_email(bk, "approved")
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].subject, 'Booking Confirmed')
+        self.assertIn('has been approved', mail.outbox[0].body)
+
+        # 3. Rejected Event with Reason
+        mail.outbox = []
+        bk.status = BookingStatus.REJECTED
+        bk.save()
+        sent = send_booking_email(bk, "rejected", rejection_reason="Room scheduled for cleaning")
+        self.assertEqual(sent, 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].subject, 'Booking Request Rejected')
+        self.assertIn('was not approved', mail.outbox[0].body)
+        self.assertIn('Reason: Room scheduled for cleaning', mail.outbox[0].body)
+
+    def test_send_booking_email_missing_recipient(self):
+        """Users without an email address return False without raising exceptions."""
+        bk = Booking.objects.create(
+            user=self.user_no_email,
+            resource=self.resource,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            purpose="Testing missing email"
+        )
+        mail.outbox = []
+        result = send_booking_email(bk, "requested")
+        self.assertFalse(result)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_booking_creation_triggers_email(self):
+        """Submitting a booking request via web view sends a 'requested' email."""
+        self.client.login(username='alice_student', password='password123')
+        mail.outbox = []
+
+        url = reverse('bookings:create_booking')
+        post_data = {
+            'resource': self.resource.id,
+            'start_time': self.start_time.strftime('%Y-%m-%dT%H:%M'),
+            'end_time': self.end_time.strftime('%Y-%m-%dT%H:%M'),
+            'purpose': 'AI Research Seminar'
+        }
+        response = self.client.post(url, post_data)
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@campus.edu'])
+        self.assertEqual(mail.outbox[0].subject, 'Booking Request Received')
+        self.assertIn('pending approval', mail.outbox[0].body)
+
+    def test_approval_view_triggers_email(self):
+        """Approving a booking sends an approval email."""
+        bk = Booking.objects.create(
+            user=self.student,
+            resource=self.resource,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            purpose="AI Research Seminar",
+            status=BookingStatus.PENDING
+        )
+
+        self.client.login(username='charlie_manager', password='password123')
+        mail.outbox = []
+
+        url = reverse('bookings:approve_booking', kwargs={'pk': bk.id})
+        response = self.client.post(url, {'remarks': 'Approved for research'})
+        self.assertEqual(response.status_code, 302)
+
+        bk.refresh_from_db()
+        self.assertEqual(bk.status, BookingStatus.APPROVED)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@campus.edu'])
+        self.assertEqual(mail.outbox[0].subject, 'Booking Confirmed')
+        self.assertIn('has been approved', mail.outbox[0].body)
+
+    def test_rejection_view_triggers_email(self):
+        """Rejecting a booking sends a rejection email with the reason."""
+        bk = Booking.objects.create(
+            user=self.student,
+            resource=self.resource,
+            start_time=self.start_time,
+            end_time=self.end_time,
+            purpose="AI Research Seminar",
+            status=BookingStatus.PENDING
+        )
+
+        self.client.login(username='charlie_manager', password='password123')
+        mail.outbox = []
+
+        url = reverse('bookings:reject_booking', kwargs={'pk': bk.id})
+        response = self.client.post(url, {'reason': 'Maintenance clash'})
+        self.assertEqual(response.status_code, 302)
+
+        bk.refresh_from_db()
+        self.assertEqual(bk.status, BookingStatus.REJECTED)
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['alice@campus.edu'])
+        self.assertEqual(mail.outbox[0].subject, 'Booking Request Rejected')
+        self.assertIn('was not approved', mail.outbox[0].body)
+        self.assertIn('Reason: Maintenance clash', mail.outbox[0].body)
+

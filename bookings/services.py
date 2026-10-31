@@ -1,7 +1,12 @@
 from django.db import transaction
 from django.utils import timezone
+from django.conf import settings
+from django.core.mail import send_mail
+import logging
 from .models import Booking, BookingStatus, BookingHistory
 from resources.models import Resource, ResourceBlock
+
+logger = logging.getLogger(__name__)
 
 
 class BookingError(Exception):
@@ -224,3 +229,73 @@ def cancel_booking_atomic(booking_id, cancelled_by, reason=""):
     )
 
     return booking
+
+
+def send_booking_email(booking, event, rejection_reason=""):
+    """
+    Sends email notifications for booking workflow events:
+      - "requested": Request received and is pending approval.
+      - "approved":  Booking confirmed with slot details.
+      - "rejected":  Request not approved, including rejection reason if provided.
+
+    Follows the PDF specification:
+      - Reads recipient email from booking.user.email.
+      - Uses django.core.mail.send_mail with settings.DEFAULT_FROM_EMAIL.
+      - Never fails silently during delivery attempts unless desired by caller.
+    """
+    recipient = getattr(booking.user, 'email', None)
+    if not recipient:
+        logger.warning(f"No email address found for user '{booking.user.username}' on booking #{booking.id}.")
+        return False
+
+    resource_name = booking.resource.name
+    start = timezone.localtime(booking.start_time)
+    end = timezone.localtime(booking.end_time)
+
+    # Human-readable status label
+    status_label = booking.get_status_display()
+
+    if event == "requested":
+        subject = "Booking Request Received"
+        status_message = "Your booking request has been received and is pending approval."
+    elif event == "approved":
+        subject = "Booking Confirmed"
+        status_message = "Your booking has been approved. The email lists the resource, date, time, and purpose so you have a record of the confirmed slot."
+    elif event == "rejected":
+        subject = "Booking Request Rejected"
+        status_message = "Your booking request was not approved."
+        if rejection_reason:
+            status_message += f"\nReason: {rejection_reason}"
+    else:
+        raise ValueError(f"Unknown booking email event: '{event}'")
+
+    location_str = getattr(booking.resource, 'location', 'Not specified')
+
+    message = f"""Hello {booking.user.get_full_name() or booking.user.username},
+
+{status_message}
+
+Booking details:
+Resource: {resource_name}
+Location: {location_str}
+Date: {start.strftime('%d %B %Y')}
+Time: {start.strftime('%I:%M %p')}–{end.strftime('%I:%M %p')}
+Start time: {start.strftime('%I:%M %p')}
+End time: {end.strftime('%I:%M %p')}
+Purpose: {booking.purpose}
+Current status: {status_label}
+
+Please log in to Campus Resource Resolver to view your booking.
+
+Regards,
+Campus Resource Resolver
+"""
+
+    return send_mail(
+        subject=subject,
+        message=message,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[recipient],
+        fail_silently=False,
+    )
+
