@@ -31,6 +31,9 @@ urlpatterns = [
     path('resources/', include('resources.urls')),
     path('bookings/', include('bookings.urls')),
 
+    # REST APIs (Phase 7)
+    path('api/', include('api.urls')),
+
     # Dashboard & Root
     path('dashboard/', include('dashboard.urls')),
     path('', home_redirect, name='home'),
