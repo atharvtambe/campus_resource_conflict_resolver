@@ -30,6 +30,7 @@ urlpatterns = [
     # Core Features (Phase 4)
     path('resources/', include('resources.urls')),
     path('bookings/', include('bookings.urls')),
+    path('notifications/', include('notifications.urls')),
 
     # REST APIs (Phase 7)
     path('api/', include('api.urls')),

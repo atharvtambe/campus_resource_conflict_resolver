@@ -1,0 +1,201 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Notification Centre - Campus Resource Conflict Resolver{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-10 col-xl-9">
+        <!-- Page Header Card -->
+        <div class="card card-glass border-0 shadow-lg mb-4">
+            <div class="card-body p-4">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                    <div>
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge badge-gold px-2 py-1">Real-Time Engine</span>
+                            <span class="badge bg-secondary opacity-75">{{ total_unread }} Unread</span>
+                        </div>
+                        <h2 class="h3 fw-bold text-white mb-1">Notification Centre</h2>
+                        <p class="text-muted small mb-0">Track real-time reservation updates, review outcomes, and maintenance schedules.</p>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if total_unread > 0 %}
+                            <form method="POST" action="{% url 'notifications:mark_all_read' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="btn btn-glass btn-pill btn-sm d-flex align-items-center gap-2 text-white">
+                                    <i class="bi bi-check2-all text-success"></i>
+                                    <span>Mark All as Read</span>
+                                </button>
+                            </form>
+                        {% endif %}
+                        <a href="{% url 'notifications:preferences' %}" class="btn btn-glass btn-pill btn-sm d-flex align-items-center gap-2 text-muted" title="Manage Preferences">
+                            <i class="bi bi-sliders2"></i>
+                            <span>Preferences</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Filter Pills & Search Bar -->
+                <div class="mt-4 pt-3 border-top border-secondary border-opacity-25 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="?filter=all{% if search_q %}&q={{ search_q }}{% endif %}" class="nav-tab-pill {% if current_filter == 'all' %}active{% endif %}">
+                            All ({{ total_count }})
+                        </a>
+                        <a href="?filter=unread{% if search_q %}&q={{ search_q }}{% endif %}" class="nav-tab-pill {% if current_filter == 'unread' %}active{% endif %}">
+                            Unread
+                        </a>
+                        <a href="?filter=read{% if search_q %}&q={{ search_q }}{% endif %}" class="nav-tab-pill {% if current_filter == 'read' %}active{% endif %}">
+                            Read
+                        </a>
+                        <a href="?filter=booking{% if search_q %}&q={{ search_q }}{% endif %}" class="nav-tab-pill {% if current_filter == 'booking' %}active{% endif %}">
+                            Bookings
+                        </a>
+                        <a href="?filter=maintenance{% if search_q %}&q={{ search_q }}{% endif %}" class="nav-tab-pill {% if current_filter == 'maintenance' %}active{% endif %}">
+                            Maintenance
+                        </a>
+                    </div>
+
+                    <form method="GET" class="d-flex align-items-center gap-2">
+                        {% if current_filter != 'all' %}
+                            <input type="hidden" name="filter" value="{{ current_filter }}">
+                        {% endif %}
+                        <div class="input-group input-group-sm" style="max-width: 260px;">
+                            <span class="input-group-text bg-transparent border-secondary text-muted"><i class="bi bi-search"></i></span>
+                            <input type="text" name="q" value="{{ search_q }}" class="form-control form-control-glass border-secondary text-white" placeholder="Search alerts...">
+                        </div>
+                        {% if search_q %}
+                            <a href="?filter={{ current_filter }}" class="btn btn-sm btn-glass text-muted" title="Clear search"><i class="bi bi-x-lg"></i></a>
+                        {% endif %}
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Notifications List -->
+        <div class="space-y-3">
+            {% if page_obj.object_list %}
+                {% for notif in page_obj %}
+                    <div id="notification-row-{{ notif.id }}" class="card card-glass border-0 mb-3 transition-all {% if not notif.is_read %}notification-unread{% else %}notification-read{% endif %}" style="{% if not notif.is_read %}border-left: 4px solid #f59e0b !important; background: rgba(245, 158, 11, 0.04);{% endif %}">
+                        <div class="card-body p-3 p-md-4">
+                            <div class="d-flex align-items-start gap-3">
+                                <!-- Type Icon Badge -->
+                                <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px; {% if notif.notification_type == 'BOOKING_APPROVED' %}background: rgba(16, 185, 129, 0.15); color: #10b981;{% elif notif.notification_type == 'BOOKING_REJECTED' %}background: rgba(244, 63, 94, 0.15); color: #f43f5e;{% elif notif.notification_type == 'MAINTENANCE_SCHEDULED' %}background: rgba(245, 158, 11, 0.15); color: #f59e0b;{% elif notif.notification_type == 'BOOKING_CANCELLED' %}background: rgba(100, 116, 139, 0.2); color: #cbd5e1;{% else %}background: rgba(56, 189, 248, 0.15); color: #38bdf8;{% endif %}">
+                                    {% if notif.notification_type == 'BOOKING_APPROVED' %}
+                                        <i class="bi bi-check-circle-fill fs-5"></i>
+                                    {% elif notif.notification_type == 'BOOKING_REJECTED' %}
+                                        <i class="bi bi-x-circle-fill fs-5"></i>
+                                    {% elif notif.notification_type == 'MAINTENANCE_SCHEDULED' %}
+                                        <i class="bi bi-tools fs-5"></i>
+                                    {% elif notif.notification_type == 'BOOKING_CANCELLED' %}
+                                        <i class="bi bi-calendar-x fs-5"></i>
+                                    {% else %}
+                                        <i class="bi bi-bell-fill fs-5"></i>
+                                    {% endif %}
+                                </div>
+
+                                <!-- Body -->
+                                <div class="flex-grow-1 min-w-0">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <h6 class="fw-bold text-white mb-0">{{ notif.title }}</h6>
+                                            <span class="badge {% if notif.notification_type == 'BOOKING_APPROVED' %}badge-emerald{% elif notif.notification_type == 'BOOKING_REJECTED' %}badge-rose{% elif notif.notification_type == 'MAINTENANCE_SCHEDULED' %}badge-gold{% else %}badge-cyan{% endif %} small">
+                                                {{ notif.get_notification_type_display }}
+                                            </span>
+                                            {% if not notif.is_read %}
+                                                <span class="badge bg-warning text-dark small">Unread</span>
+                                            {% endif %}
+                                        </div>
+                                        <span class="small text-muted" title="{{ notif.created_at }}">
+                                            <i class="bi bi-clock me-1"></i>{{ notif.created_at|timesince }} ago
+                                        </span>
+                                    </div>
+
+                                    <p class="text-light opacity-80 mb-2 small" style="white-space: pre-line;">{{ notif.message }}</p>
+
+                                    <!-- Action Bar -->
+                                    <div class="d-flex align-items-center justify-content-between pt-2 border-top border-secondary border-opacity-10">
+                                        <div class="d-flex align-items-center gap-2">
+                                            {% if notif.booking %}
+                                                <a href="{% url 'bookings:booking_detail' notif.booking.id %}" class="btn btn-sm btn-glass text-warning py-1 px-2 small">
+                                                    <i class="bi bi-journal-text me-1"></i>View Booking #{{ notif.booking.id }}
+                                                </a>
+                                            {% endif %}
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1">
+                                            {% if not notif.is_read %}
+                                                <button type="button" class="btn btn-sm btn-glass text-success py-1 px-2 small btn-mark-single-read" onclick="window.markNotificationRead({{ notif.id }}, this);">
+                                                    <i class="bi bi-check2"></i> Mark Read
+                                                </button>
+                                            {% endif %}
+                                            <form method="POST" action="{% url 'notifications:delete' notif.id %}" class="d-inline" onsubmit="return confirm('Dismiss this notification?');">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                                <button type="submit" class="btn btn-sm btn-glass text-muted py-1 px-2 small" title="Delete notification">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+
+                <!-- Pagination -->
+                {% if page_obj.has_other_pages %}
+                    <nav class="d-flex justify-content-center mt-4">
+                        <ul class="pagination pagination-sm gap-1">
+                            {% if page_obj.has_previous %}
+                                <li class="page-item">
+                                    <a class="page-link btn-glass text-white" href="?page={{ page_obj.previous_page_number }}{% if current_filter %}&filter={{ current_filter }}{% endif %}{% if search_q %}&q={{ search_q }}{% endif %}">&laquo;</a>
+                                </li>
+                            {% endif %}
+
+                            {% for num in page_obj.paginator.page_range %}
+                                {% if page_obj.number == num %}
+                                    <li class="page-item active"><span class="page-link bg-warning text-dark border-0 fw-bold">{{ num }}</span></li>
+                                {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+                                    <li class="page-item"><a class="page-link btn-glass text-white" href="?page={{ num }}{% if current_filter %}&filter={{ current_filter }}{% endif %}{% if search_q %}&q={{ search_q }}{% endif %}">{{ num }}</a></li>
+                                {% endif %}
+                            {% endfor %}
+
+                            {% if page_obj.has_next %}
+                                <li class="page-item">
+                                    <a class="page-link btn-glass text-white" href="?page={{ page_obj.next_page_number }}{% if current_filter %}&filter={{ current_filter }}{% endif %}{% if search_q %}&q={{ search_q }}{% endif %}">&raquo;</a>
+                                </li>
+                            {% endif %}
+                        </ul>
+                    </nav>
+                {% endif %}
+
+            {% else %}
+                <!-- Empty State -->
+                <div class="card card-glass border-0 text-center py-5">
+                    <div class="card-body">
+                        <div class="rounded-circle d-inline-flex align-items-center justify-content-center p-3 mb-3" style="background: rgba(255, 255, 255, 0.05); width: 64px; height: 64px;">
+                            <i class="bi bi-bell-slash fs-2 text-muted"></i>
+                        </div>
+                        <h5 class="fw-bold text-white mb-2">No Notifications Found</h5>
+                        <p class="text-muted small max-w-md mx-auto mb-3">
+                            {% if search_q %}
+                                No alerts matched your search query "<strong>{{ search_q }}</strong>". Try searching for a different keyword or resetting filters.
+                            {% elif current_filter == 'unread' %}
+                                You have caught up with all notifications! No unread alerts at the moment.
+                            {% else %}
+                                You do not have any notifications in this view yet. Reservation confirmations and alerts will appear here in real-time.
+                            {% endif %}
+                        </p>
+                        {% if search_q or current_filter != 'all' %}
+                            <a href="{% url 'notifications:list' %}" class="btn btn-glass btn-pill btn-sm text-warning">
+                                Reset Filters
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

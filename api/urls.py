@@ -1,6 +1,6 @@
 """
 REST API URL Routing for Campus Resource Conflict Resolver.
-Registers the 9 endpoints planned in Phase 7 of the project guide.
+Registers Phase 7 endpoints and the Real-Time Notification endpoints.
 """
 
 from django.urls import path
@@ -22,4 +22,12 @@ urlpatterns = [
     path('bookings/<int:pk>/cancel/', views.BookingCancelAPIView.as_view(), name='booking_cancel'),
     path('bookings/<int:pk>/approve/', views.BookingApproveAPIView.as_view(), name='booking_approve'),
     path('bookings/<int:pk>/reject/', views.BookingRejectAPIView.as_view(), name='booking_reject'),
+
+    # 10 to 16. Real-Time Notification Endpoints
+    path('notifications/', views.NotificationListAPIView.as_view(), name='notification_list'),
+    path('notifications/unread-count/', views.NotificationUnreadCountAPIView.as_view(), name='notification_unread_count'),
+    path('notifications/<int:pk>/read/', views.NotificationMarkReadAPIView.as_view(), name='notification_mark_read'),
+    path('notifications/read-all/', views.NotificationReadAllAPIView.as_view(), name='notification_read_all'),
+    path('notifications/<int:pk>/', views.NotificationDeleteAPIView.as_view(), name='notification_delete'),
+    path('notifications/preferences/', views.NotificationPreferencesAPIView.as_view(), name='notification_preferences'),
 ]

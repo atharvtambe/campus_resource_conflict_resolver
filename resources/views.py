@@ -202,6 +202,13 @@ def resource_block_create(request, pk):
             block.resource = resource
             block.created_by = request.user
             block.save()
+
+            try:
+                from notifications.services import notify_maintenance_scheduled
+                notify_maintenance_scheduled(block)
+            except Exception as notif_err:
+                pass
+
             messages.success(request, f"Maintenance block scheduled for {resource.name}.")
             return redirect('resources:resource_detail', pk=resource.pk)
     else:

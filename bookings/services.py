@@ -126,6 +126,15 @@ def create_booking_atomic(user, resource, start_time, end_time, purpose, remarks
         remarks=remarks
     )
 
+    def dispatch_created_notification():
+        try:
+            from notifications.services import notify_booking_created
+            notify_booking_created(booking)
+        except Exception as notif_err:
+            logger.warning(f"Failed to dispatch booking created notification: {notif_err}")
+
+    transaction.on_commit(dispatch_created_notification)
+
     return booking
 
 
@@ -173,6 +182,15 @@ def approve_booking_atomic(booking_id, approved_by, remarks="Approved by adminis
         remarks=remarks
     )
 
+    def dispatch_approved_notification():
+        try:
+            from notifications.services import notify_booking_approved
+            notify_booking_approved(booking)
+        except Exception as notif_err:
+            logger.warning(f"Failed to dispatch booking approved notification: {notif_err}")
+
+    transaction.on_commit(dispatch_approved_notification)
+
     return booking
 
 
@@ -198,6 +216,15 @@ def reject_booking_atomic(booking_id, rejected_by, reason="Rejected by administr
         new_status=BookingStatus.REJECTED,
         remarks=reason
     )
+
+    def dispatch_rejected_notification():
+        try:
+            from notifications.services import notify_booking_rejected
+            notify_booking_rejected(booking, reason=reason)
+        except Exception as notif_err:
+            logger.warning(f"Failed to dispatch booking rejected notification: {notif_err}")
+
+    transaction.on_commit(dispatch_rejected_notification)
 
     return booking
 
@@ -227,6 +254,15 @@ def cancel_booking_atomic(booking_id, cancelled_by, reason=""):
         new_status=BookingStatus.CANCELLED,
         remarks=remarks
     )
+
+    def dispatch_cancelled_notification():
+        try:
+            from notifications.services import notify_booking_cancelled
+            notify_booking_cancelled(booking, cancelled_by=cancelled_by)
+        except Exception as notif_err:
+            logger.warning(f"Failed to dispatch booking cancelled notification: {notif_err}")
+
+    transaction.on_commit(dispatch_cancelled_notification)
 
     return booking
 

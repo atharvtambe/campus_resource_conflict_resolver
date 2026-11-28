@@ -1,6 +1,6 @@
 """
 Django REST Framework API Views for Campus Resource Conflict Resolver.
-Implements the 9 planned endpoints from Phase 7 of the project roadmap:
+Implements endpoints from Phase 7 and the Real-Time Notification Module:
   1. GET  /api/resources/                     - List resources (with filtering & search)
   2. GET  /api/resources/<id>/                - View single resource
   3. GET  /api/resources/<id>/availability/   - Check date-specific availability schedule
@@ -10,6 +10,13 @@ Implements the 9 planned endpoints from Phase 7 of the project roadmap:
   7. POST /api/bookings/<id>/cancel/          - Cancel an eligible booking
   8. POST /api/bookings/<id>/approve/         - Approve a request with permission
   9. POST /api/bookings/<id>/reject/          - Reject a request with permission
+  10. GET  /api/notifications/                - List notifications for authenticated user
+  11. GET  /api/notifications/unread-count/   - Badge unread count
+  12. POST /api/notifications/<id>/read/      - Mark single notification read
+  13. POST /api/notifications/read-all/       - Mark all notifications read
+  14. DELETE /api/notifications/<id>/         - Dismiss/delete notification
+  15. GET  /api/notifications/preferences/    - Fetch notification preferences
+  16. PATCH /api/notifications/preferences/   - Update notification preferences
 """
 
 from rest_framework import generics, status, views, permissions
@@ -33,12 +40,15 @@ from bookings.services import (
     BookingError,
 )
 from campus_resolver.permissions import is_resource_manager, is_admin_or_staff
+from notifications.models import Notification, NotificationPreference
 from .serializers import (
     ResourceSerializer,
     BookingSerializer,
     BookingHistorySerializer,
     BookingActionReasonSerializer,
     ResourceAvailabilitySlotSerializer,
+    NotificationSerializer,
+    NotificationPreferenceSerializer,
 )
 from .permissions import (
     IsOwnerOrManager,
@@ -132,22 +142,20 @@ class ResourceAvailabilityAPIView(views.APIView):
         if date_str:
             target_date = parse_date(date_str)
             if not target_date:
-                return Response({'error': 'Invalid date format. Expected YYYY-MM-DD.'}, status=status.HTTP400_BAD_REQUEST)
+                return Response({'error': 'Invalid date format. Expected YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
         else:
             target_date = timezone.localdate()
 
         day_start = timezone.make_aware(datetime.combine(target_date, time.min))
         day_end = timezone.make_aware(datetime.combine(target_date, time.max))
 
-        # Active reservations for this date
         bookings = Booking.objects.filter(
             resource=resource,
+            status__in=[BookingStatus.PENDING, BookingStatus.APPROVED],
             start_time__lt=day_end,
-            end_time__gt=day_start,
-            status__in=[BookingStatus.PENDING, BookingStatus.APPROVED]
-        ).select_related('user').order_by('start_time')
+            end_time__gt=day_start
+        ).order_by('start_time')
 
-        # Maintenance blackouts for this date
         blocks = ResourceBlock.objects.filter(
             resource=resource,
             start_time__lt=day_end,
@@ -155,26 +163,28 @@ class ResourceAvailabilityAPIView(views.APIView):
         ).order_by('start_time')
 
         slots = []
+        for b in bookings:
+            slots.append({
+                'type': 'BOOKING',
+                'id': b.id,
+                'title': f"{b.get_status_display()}: {b.purpose}",
+                'status': b.status,
+                'start_time': b.start_time,
+                'end_time': b.end_time,
+                'user': b.user.username,
+            })
+
         for blk in blocks:
             slots.append({
                 'type': 'MAINTENANCE',
                 'id': blk.id,
+                'title': f"Maintenance: {blk.reason}",
+                'status': 'MAINTENANCE',
                 'start_time': blk.start_time,
                 'end_time': blk.end_time,
-                'label': f"Maintenance: {blk.reason}",
+                'user': blk.created_by.username if blk.created_by else 'Admin',
             })
 
-        for bk in bookings:
-            slots.append({
-                'type': 'BOOKING',
-                'id': bk.id,
-                'start_time': bk.start_time,
-                'end_time': bk.end_time,
-                'status': bk.status,
-                'label': f"Reserved ({bk.get_status_display()}) - {bk.purpose}",
-            })
-
-        # Sort combined intervals chronologically
         slots.sort(key=lambda s: s['start_time'])
 
         return Response({
@@ -182,19 +192,21 @@ class ResourceAvailabilityAPIView(views.APIView):
             'resource_name': resource.name,
             'date': target_date.isoformat(),
             'is_active': resource.is_active,
+            'slots_count': len(slots),
             'total_busy_slots': len(slots),
+            'schedule': slots,
             'slots': slots,
-        })
+        }, status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------
-# 4 & 5. Booking List & Create
+# 4 & 5. Booking List & Atomic Create
 # ---------------------------------------------------------------------------
 
 class BookingListCreateAPIView(generics.ListCreateAPIView):
     """
-    GET  /api/bookings/ - List bookings visible to authenticated user (own bookings, or all for managers)
-    POST /api/bookings/ - Create booking request using concurrency-safe atomic logic
+    GET  /api/bookings/ - List bookings visible to user (filtered by status or resource)
+    POST /api/bookings/ - Concurrency-safe atomic booking reservation
     """
     serializer_class = BookingSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -382,3 +394,113 @@ class BookingRejectAPIView(views.APIView):
             )
         except BookingError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ---------------------------------------------------------------------------
+# 10. Notification APIs (Real-Time Notification Engine)
+# ---------------------------------------------------------------------------
+
+class NotificationListAPIView(generics.ListAPIView):
+    """
+    GET /api/notifications/
+    Retrieves notifications for the authenticated user with optional filtering:
+      ?filter=unread|read
+      ?type=BOOKING_APPROVED|MAINTENANCE_SCHEDULED|...
+    """
+    serializer_class = NotificationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = Notification.objects.filter(recipient=user).order_by('-created_at')
+
+        filter_param = self.request.query_params.get('filter')
+        if filter_param == 'unread':
+            qs = qs.filter(is_read=False)
+        elif filter_param == 'read':
+            qs = qs.filter(is_read=True)
+
+        type_param = self.request.query_params.get('type')
+        if type_param:
+            qs = qs.filter(notification_type=type_param)
+
+        return qs
+
+
+class NotificationUnreadCountAPIView(views.APIView):
+    """
+    GET /api/notifications/unread-count/
+    Returns the count of unread notifications for the user.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        count = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return Response({'unread_count': count}, status=status.HTTP_200_OK)
+
+
+class NotificationMarkReadAPIView(views.APIView):
+    """
+    POST /api/notifications/<id>/read/
+    Marks a single owned notification as read.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk, recipient=request.user)
+        notification.mark_as_read()
+        unread_count = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        serializer = NotificationSerializer(notification)
+        return Response({
+            'notification': serializer.data,
+            'unread_count': unread_count,
+        }, status=status.HTTP_200_OK)
+
+
+class NotificationReadAllAPIView(views.APIView):
+    """
+    POST /api/notifications/read-all/
+    Marks all notifications for the authenticated user as read.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        Notification.objects.filter(recipient=request.user, is_read=False).update(
+            is_read=True,
+            read_at=timezone.now()
+        )
+        return Response({
+            'status': 'success',
+            'unread_count': 0
+        }, status=status.HTTP_200_OK)
+
+
+class NotificationDeleteAPIView(generics.DestroyAPIView):
+    """
+    DELETE /api/notifications/<id>/
+    Deletes an owned notification.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Notification.objects.filter(recipient=self.request.user)
+
+
+class NotificationPreferencesAPIView(views.APIView):
+    """
+    GET  /api/notifications/preferences/  - Fetch notification preferences
+    PATCH /api/notifications/preferences/ - Update notification preferences
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        prefs = NotificationPreference.get_for_user(request.user)
+        serializer = NotificationPreferenceSerializer(prefs)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def patch(self, request):
+        prefs = NotificationPreference.get_for_user(request.user)
+        serializer = NotificationPreferenceSerializer(prefs, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_200_OK)

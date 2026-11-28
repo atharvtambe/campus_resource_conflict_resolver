@@ -170,3 +170,50 @@ class BookingSerializer(serializers.ModelSerializer):
 class BookingActionReasonSerializer(serializers.Serializer):
     """Payload serializer for rejection and cancellation actions."""
     reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    """Serializer for user notifications."""
+    notification_type_display = serializers.CharField(source='get_notification_type_display', read_only=True)
+    booking_id = serializers.IntegerField(source='booking.id', read_only=True, allow_null=True)
+
+    class Meta:
+        from notifications.models import Notification
+        model = Notification
+        fields = [
+            'id',
+            'notification_type',
+            'notification_type_display',
+            'title',
+            'message',
+            'booking_id',
+            'is_read',
+            'created_at',
+            'read_at',
+        ]
+        read_only_fields = [
+            'id',
+            'notification_type',
+            'notification_type_display',
+            'title',
+            'message',
+            'booking_id',
+            'created_at',
+            'read_at',
+        ]
+
+
+class NotificationPreferenceSerializer(serializers.ModelSerializer):
+    """Serializer for managing user notification settings."""
+    class Meta:
+        from notifications.models import NotificationPreference
+        model = NotificationPreference
+        fields = [
+            'in_app_enabled',
+            'email_enabled',
+            'reminder_enabled',
+            'maintenance_enabled',
+            'updated_at',
+        ]
+        read_only_fields = ['updated_at']
+

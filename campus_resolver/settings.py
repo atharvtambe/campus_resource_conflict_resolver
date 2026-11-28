@@ -25,6 +25,7 @@ ALLOWED_HOSTS = [host.strip() for host in os.environ.get('ALLOWED_HOSTS', 'local
 
 # Application definition
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -33,6 +34,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     # Third-party apps
+    'channels',
     'rest_framework',
 
     # Local apps
@@ -40,6 +42,7 @@ INSTALLED_APPS = [
     'bookings.apps.BookingsConfig',
     'dashboard.apps.DashboardConfig',
     'api.apps.ApiConfig',
+    'notifications.apps.NotificationsConfig',
 ]
 
 MIDDLEWARE = [
@@ -71,6 +74,24 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'campus_resolver.wsgi.application'
+ASGI_APPLICATION = 'campus_resolver.asgi.application'
+
+# Channels / Real-Time WebSocket Layer
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels.layers.InMemoryChannelLayer',
+    }
+}
+_redis_url = os.getenv('REDIS_URL')
+if _redis_url:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [_redis_url],
+            },
+        },
+    }
 
 # Database configuration (MySQL as per Phase 1 Step E)
 DATABASES = {

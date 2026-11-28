@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Notification Preferences - Campus Resource Conflict Resolver{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8 col-xl-7">
+        <div class="card card-glass border-0 shadow-lg">
+            <div class="card-body p-4 p-md-5">
+                <div class="d-flex align-items-center justify-content-between mb-4 pb-3 border-bottom border-secondary border-opacity-25">
+                    <div>
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge badge-gold px-2 py-1">Settings</span>
+                        </div>
+                        <h2 class="h3 fw-bold text-white mb-1">Notification Preferences</h2>
+                        <p class="text-muted small mb-0">Customise how and when you receive real-time updates and transactional emails.</p>
+                    </div>
+                    <a href="{% url 'notifications:list' %}" class="btn btn-glass btn-pill btn-sm text-muted">
+                        &larr; Back to Centre
+                    </a>
+                </div>
+
+                <form method="POST">
+                    {% csrf_token %}
+
+                    <div class="space-y-4">
+                        <!-- In-App Real-Time Alerts -->
+                        <div class="p-3 rounded-3" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08);">
+                            <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 m-0">
+                                <label class="form-check-label text-white fw-semibold mb-0" for="{{ form.in_app_enabled.id_for_label }}">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-bell-fill text-warning fs-5"></i>
+                                        <div>
+                                            <span>Real-Time In-App Alerts</span>
+                                            <div class="small text-muted fw-normal">Push dynamic badge counter updates and live popup toasts via WebSockets.</div>
+                                        </div>
+                                    </div>
+                                </label>
+                                {{ form.in_app_enabled }}
+                            </div>
+                        </div>
+
+                        <!-- Email Notifications -->
+                        <div class="p-3 rounded-3 mt-3" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08);">
+                            <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 m-0">
+                                <label class="form-check-label text-white fw-semibold mb-0" for="{{ form.email_enabled.id_for_label }}">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-envelope-check-fill text-info fs-5"></i>
+                                        <div>
+                                            <span>Transactional Email Alerts</span>
+                                            <div class="small text-muted fw-normal">Receive booking confirmations, approval letters, and rejection feedback to {{ user.email|default:"your registered email" }}.</div>
+                                        </div>
+                                    </div>
+                                </label>
+                                {{ form.email_enabled }}
+                            </div>
+                        </div>
+
+                        <!-- Reminders & Schedule Updates -->
+                        <div class="p-3 rounded-3 mt-3" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08);">
+                            <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 m-0">
+                                <label class="form-check-label text-white fw-semibold mb-0" for="{{ form.reminder_enabled.id_for_label }}">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-calendar-event text-success fs-5"></i>
+                                        <div>
+                                            <span>Booking Reminders & Updates</span>
+                                            <div class="small text-muted fw-normal">Alerts when reservations are submitted, modified, or cancelled.</div>
+                                        </div>
+                                    </div>
+                                </label>
+                                {{ form.reminder_enabled }}
+                            </div>
+                        </div>
+
+                        <!-- Maintenance & Conflict Alerts -->
+                        <div class="p-3 rounded-3 mt-3" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08);">
+                            <div class="form-check form-switch d-flex align-items-center justify-content-between p-0 m-0">
+                                <label class="form-check-label text-white fw-semibold mb-0" for="{{ form.maintenance_enabled.id_for_label }}">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bi bi-tools text-danger fs-5"></i>
+                                        <div>
+                                            <span>Maintenance & Conflict Warnings</span>
+                                            <div class="small text-muted fw-normal">Instant notification whenever a facility has blackout maintenance affecting your bookings.</div>
+                                        </div>
+                                    </div>
+                                </label>
+                                {{ form.maintenance_enabled }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-end gap-2 mt-4 pt-3 border-top border-secondary border-opacity-25">
+                        <a href="{% url 'notifications:list' %}" class="btn btn-glass btn-pill text-muted">
+                            Cancel
+                        </a>
+                        <button type="submit" class="btn btn-warning btn-pill fw-bold px-4">
+                            Save Preferences
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

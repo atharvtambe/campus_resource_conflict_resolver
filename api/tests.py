@@ -321,3 +321,103 @@ class RestApiPhase7Tests(APITestCase):
         self.assertEqual(response.data['status'], 'REJECTED')
         bk.refresh_from_db()
         self.assertEqual(bk.status, BookingStatus.REJECTED)
+
+
+class NotificationApiTests(APITestCase):
+    def setUp(self):
+        self.user1 = User.objects.create_user(username='alice_notif', password='Password123!', email='alice@campus.edu')
+        self.user2 = User.objects.create_user(username='bob_notif', password='Password123!', email='bob@campus.edu')
+
+        from notifications.models import Notification, NotificationPreference
+        self.notif1 = Notification.objects.create(
+            recipient=self.user1,
+            notification_type=Notification.NotificationType.BOOKING_REQUESTED,
+            title="Alice Booking 1",
+            message="Alice booking details 1",
+            is_read=False
+        )
+        self.notif2 = Notification.objects.create(
+            recipient=self.user1,
+            notification_type=Notification.NotificationType.BOOKING_APPROVED,
+            title="Alice Booking 2",
+            message="Alice booking details 2",
+            is_read=True
+        )
+        self.notif3 = Notification.objects.create(
+            recipient=self.user2,
+            notification_type=Notification.NotificationType.BOOKING_REQUESTED,
+            title="Bob Alert",
+            message="Bob secret alert",
+            is_read=False
+        )
+
+    def test_list_notifications_isolated_per_user(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_list')
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        
+        # User 1 should only see their 2 notifications
+        results = response.data.get('results', response.data)
+        self.assertEqual(len(results), 2)
+        titles = [r['title'] for r in results]
+        self.assertIn("Alice Booking 1", titles)
+        self.assertNotIn("Bob Alert", titles)
+
+    def test_filter_notifications_by_unread(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_list') + '?filter=unread'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data.get('results', response.data)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['title'], "Alice Booking 1")
+
+    def test_unread_count_api(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_unread_count')
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['unread_count'], 1)
+
+    def test_mark_single_notification_read_api(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_mark_read', kwargs={'pk': self.notif1.id})
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['unread_count'], 0)
+        self.notif1.refresh_from_db()
+        self.assertTrue(self.notif1.is_read)
+
+    def test_mark_all_read_api(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_read_all')
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['unread_count'], 0)
+
+    def test_delete_notification_api(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_delete', kwargs={'pk': self.notif1.id})
+        response = self.client.delete(url)
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        # Cannot delete other user's notification
+        url_bob = reverse('api:notification_delete', kwargs={'pk': self.notif3.id})
+        res_bob = self.client.delete(url_bob)
+        self.assertEqual(res_bob.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_get_and_patch_preferences_api(self):
+        self.client.force_authenticate(user=self.user1)
+        url = reverse('api:notification_preferences')
+        
+        get_res = self.client.get(url)
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(get_res.data['in_app_enabled'])
+        self.assertTrue(get_res.data['email_enabled'])
+
+        patch_res = self.client.patch(url, {'email_enabled': False, 'maintenance_enabled': False})
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(patch_res.data['email_enabled'])
+        self.assertFalse(patch_res.data['maintenance_enabled'])
+

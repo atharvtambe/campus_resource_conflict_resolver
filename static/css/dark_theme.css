@@ -1037,4 +1037,32 @@ body[data-theme="light"] input[type="time"]::-webkit-calendar-picker-indicator {
   opacity: 0.75;
 }
 
+/* Notification Centre & Dropdown Styles */
+.notification-unread {
+  transition: all 0.25s ease;
+}
+.notification-read {
+  opacity: 0.85;
+  transition: all 0.25s ease;
+}
+.notification-dropdown-row {
+  transition: background 0.2s ease;
+}
+.notification-dropdown-row:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="light"] .notification-unread {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border-left: 4px solid #d97706 !important;
+}
+html[data-theme="light"] .notification-read {
+  background: #ffffff !important;
+  opacity: 1;
+}
+html[data-theme="light"] .notification-dropdown-row:hover {
+  background: #f1f5f9 !important;
+}
+
+
 
